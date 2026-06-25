@@ -1,0 +1,70 @@
+# VisionFlow MCP Server - Standalone Dockerfile
+
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+# Install pnpm
+RUN npm install -g pnpm
+
+# Copy package files
+COPY package.json pnpm-lock.yaml ./
+COPY packages/shared-types/package.json ./packages/shared-types/
+COPY packages/shared-utils/package.json ./packages/shared-utils/
+COPY apps/mcp-server/package.json ./apps/mcp-server/
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY packages ./packages
+COPY apps/mcp-server ./apps/mcp-server
+
+# Build shared packages
+RUN pnpm -F shared-types build
+RUN pnpm -F shared-utils build
+
+# Build MCP server
+RUN pnpm -F mcp-server build
+
+# Production stage
+FROM node:20-alpine
+WORKDIR /app
+
+# Install pnpm and dumb-init
+RUN npm install -g pnpm && apk add --no-cache dumb-init
+
+# Create app user
+RUN addgroup -g 1001 -S nodejs && adduser -S mcp -u 1001
+
+# Copy package files
+COPY package.json pnpm-lock.yaml ./
+COPY packages/shared-types/package.json ./packages/shared-types/
+COPY packages/shared-utils/package.json ./packages/shared-utils/
+COPY apps/mcp-server/package.json ./apps/mcp-server/
+
+# Install production dependencies
+RUN pnpm install --frozen-lockfile --prod
+
+# Copy built artifacts
+COPY --from=builder /app/packages/shared-types/dist ./packages/shared-types/dist
+COPY --from=builder /app/packages/shared-utils/dist ./packages/shared-utils/dist
+COPY --from=builder /app/apps/mcp-server/dist ./apps/mcp-server/dist
+
+# Set user
+USER mcp
+
+# Environment
+ENV NODE_ENV=production
+
+# Expose port
+EXPOSE 3001
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD node -e "require('http').get('http://localhost:3001/health', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
+
+# Start with dumb-init
+ENTRYPOINT ["dumb-init", "--"]
+
+# Run MCP server
+CMD ["pnpm", "-F", "mcp-server", "start"]

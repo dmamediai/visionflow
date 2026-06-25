@@ -1,0 +1,601 @@
+openapi: 3.0.0
+info:
+  title: VisionFlow AI API
+  version: 1.0.0
+  description: Production-ready AI SaaS platform for image/video generation with workflow automation
+  contact:
+    name: VisionFlow Support
+    email: support@visionflow.dev
+  license:
+    name: MIT
+
+servers:
+  - url: https://api.visionflow.yourdomain.com
+    description: Production
+  - url: http://localhost:3000
+    description: Local Development
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Clerk authentication token
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for MCP server
+
+  schemas:
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        visibility:
+          type: string
+          enum: [private, team, public]
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        generation_count:
+          type: integer
+        asset_count:
+          type: integer
+
+    Generation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [image, video]
+        provider:
+          type: string
+          enum: [openai, flux, ideogram, kling, veo, seedance]
+        model:
+          type: string
+        prompt:
+          type: string
+        status:
+          type: string
+          enum: [queued, processing, completed, failed]
+        result:
+          type: object
+          properties:
+            url:
+              type: string
+              format: uri
+            duration:
+              type: integer
+              description: Video duration in seconds
+            dimensions:
+              type: object
+              properties:
+                width:
+                  type: integer
+                height:
+                  type: integer
+        credits_used:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+
+security:
+  - BearerAuth: []
+  - ApiKey: []
+
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      description: Check if the API is running
+      tags: [System]
+      security: []
+      responses:
+        '200':
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /api/projects:
+    post:
+      summary: Create project
+      description: Create a new project in your workspace
+      tags: [Projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                description:
+                  type: string
+                visibility:
+                  type: string
+                  enum: [private, team, public]
+                  default: private
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limit exceeded
+
+    get:
+      summary: List projects
+      description: List all projects in your workspace
+      tags: [Projects]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, created, updated]
+            default: created
+      responses:
+        '200':
+          description: Projects list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+
+  /api/projects/{project_id}:
+    get:
+      summary: Get project
+      description: Get project details by ID
+      tags: [Projects]
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '404':
+          description: Project not found
+
+  /api/generations/image:
+    post:
+      summary: Generate image
+      description: Generate an image using AI
+      tags: [Generations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, prompt, provider, model]
+              properties:
+                project_id:
+                  type: string
+                  format: uuid
+                prompt:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                provider:
+                  type: string
+                  enum: [openai, flux, ideogram]
+                model:
+                  type: string
+                width:
+                  type: integer
+                height:
+                  type: integer
+                tags:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '202':
+          description: Generation queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '400':
+          description: Invalid request
+        '402':
+          description: Insufficient credits
+        '401':
+          description: Unauthorized
+
+  /api/generations/video:
+    post:
+      summary: Generate video
+      description: Generate a video using AI
+      tags: [Generations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, prompt, provider, model, duration]
+              properties:
+                project_id:
+                  type: string
+                  format: uuid
+                prompt:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                provider:
+                  type: string
+                  enum: [kling, veo, seedance]
+                model:
+                  type: string
+                duration:
+                  type: integer
+                  minimum: 1
+                  maximum: 60
+                aspect_ratio:
+                  type: string
+      responses:
+        '202':
+          description: Generation queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '400':
+          description: Invalid request
+        '402':
+          description: Insufficient credits
+
+  /api/generations/{generation_id}:
+    get:
+      summary: Get generation status
+      description: Get generation status and result
+      tags: [Generations]
+      parameters:
+        - name: generation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Generation details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '404':
+          description: Generation not found
+
+  /api/generations:
+    get:
+      summary: List generations
+      description: List generations in a project
+      tags: [Generations]
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, processing, completed, failed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Generations list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Generation'
+                  total:
+                    type: integer
+
+  /api/assets/upload-url:
+    post:
+      summary: Get upload URL
+      description: Get presigned URL for uploading assets
+      tags: [Assets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, content_type, file_size]
+              properties:
+                filename:
+                  type: string
+                content_type:
+                  type: string
+                file_size:
+                  type: integer
+                  maximum: 536870912
+                project_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Upload URL generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  asset_id:
+                    type: string
+                    format: uuid
+                  upload_url:
+                    type: string
+                    format: uri
+                  storage_key:
+                    type: string
+                  expires_in:
+                    type: integer
+
+  /api/assets/{asset_id}:
+    get:
+      summary: Get asset
+      description: Get asset details
+      tags: [Assets]
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Asset details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  filename:
+                    type: string
+                  size:
+                    type: integer
+                  type:
+                    type: string
+                  url:
+                    type: string
+                    format: uri
+                  created_at:
+                    type: string
+                    format: date-time
+
+    delete:
+      summary: Delete asset
+      description: Delete an asset
+      tags: [Assets]
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Asset deleted
+
+  /api/workflows:
+    post:
+      summary: Create workflow
+      description: Create a new workflow
+      tags: [Workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, name, nodes, edges]
+              properties:
+                project_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                description:
+                  type: string
+                nodes:
+                  type: array
+                edges:
+                  type: array
+      responses:
+        '201':
+          description: Workflow created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+                  status:
+                    type: string
+
+    get:
+      summary: List workflows
+      description: List workflows in a project
+      tags: [Workflows]
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Workflows list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workflows:
+                    type: array
+
+  /api/models:
+    get:
+      summary: List available models
+      description: Get all available AI models
+      tags: [Models]
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [image, video]
+      responses:
+        '200':
+          description: Models list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        provider:
+                          type: string
+                        type:
+                          type: string
+                        cost_per_use:
+                          type: integer
+
+tags:
+  - name: System
+    description: System health and status
+  - name: Projects
+    description: Project management
+  - name: Generations
+    description: AI image and video generation
+  - name: Assets
+    description: Asset upload and management
+  - name: Workflows
+    description: Workflow automation
+  - name: Models
+    description: Available AI models

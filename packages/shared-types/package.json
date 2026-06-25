@@ -1,0 +1,20 @@
+{
+  "name": "@visionflow/shared-types",
+  "version": "0.1.0",
+  "description": "Shared TypeScript types for VisionFlow AI",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.22.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}
